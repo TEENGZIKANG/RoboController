@@ -7,105 +7,112 @@
 <meta name="claude:search" content="A Web Bluetooth scanner page for finding and inspecting nearby Bluetooth Low Energy devices from the browser. Lets you trigger the browser's device picker with a customizable list of service UUIDs, connect to a chosen device, browse its GATT services and characteristics, read values, subscribe to notifications, and write bytes to writable characteristics. Useful for debugging BLE-based IoT device pairing and command protocols. Requires Chrome or Edge; not supported on Safari or Firefox.">
 <style>
 :root{
-  --bg:#0b0d10; --panel:#14171c; --panel2:#1b1f26; --border:#2a2f38;
-  --text:#e4e7ec; --muted:#8b93a1; --accent:#5fb3a3; --accent2:#e0a458;
-  --danger:#d9705f; --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
-  color-scheme: dark;
+  color-scheme:light;
+  --bg:#f4f7fb; --panel:#ffffff; --panel2:#f7f9fc; --border:#e2e8f0;
+  --text:#172033; --muted:#64748b; --accent:#2563eb; --accent-hover:#1d4ed8;
+  --accent-soft:#eff6ff; --success:#15803d; --danger:#b91c1c; --warning:#a16207;
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;
 }
-@media (prefers-color-scheme: light){
-  :root:not([data-theme="dark"]){ --bg:#f5f6f8; --panel:#fff; --panel2:#eef0f3; --border:#d7dbe2; --text:#1a1d22; --muted:#5a6270; }
+:root[data-theme="dark"]{
+  color-scheme:dark; --bg:#0b1220; --panel:#111c2e; --panel2:#17243a; --border:#293950;
+  --text:#e5edf8; --muted:#9aabc2; --accent:#75a7ff; --accent-hover:#9bbcff;
+  --accent-soft:#1a3153; --success:#6ee7a0; --danger:#fca5a5; --warning:#fcd34d;
 }
-:root[data-theme="light"]{ --bg:#f5f6f8; --panel:#fff; --panel2:#eef0f3; --border:#d7dbe2; --text:#1a1d22; --muted:#5a6270; }
-*{box-sizing:border-box;}
-html{scroll-padding-top:env(safe-area-inset-top,0px);}
-body{margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
-  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); min-height:100%;}
-header{padding:20px 20px 16px; border-bottom:1px solid var(--border); background:var(--panel);}
-header h1{margin:0 0 4px; font-size:1.25rem; letter-spacing:-0.01em;}
-header p{margin:0; color:var(--muted); font-size:.9rem; max-width:62ch; line-height:1.5;}
-main{max-width:860px; margin:0 auto; padding:20px; display:grid; gap:16px;}
-.notice{background:var(--panel2); border:1px solid var(--border); border-left:3px solid var(--accent2);
-  border-radius:8px; padding:12px 14px; font-size:.85rem; color:var(--muted); line-height:1.55;}
-.notice strong{color:var(--text);}
-section.card{background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px 18px;}
-section.card h2{margin:0 0 12px; font-size:.78rem; color:var(--muted); font-weight:600;}
-button{background:var(--accent); color:#0b0d10; border:none; border-radius:6px; padding:10px 16px;
-  font-size:.88rem; font-weight:600; cursor:pointer;}
-button.secondary{background:transparent; color:var(--text); border:1px solid var(--border);}
-button:disabled{opacity:.5; cursor:not-allowed;}
-textarea.uuidbox{width:100%; min-height:64px; background:var(--panel2); border:1px solid var(--border);
-  color:var(--text); border-radius:6px; padding:9px 10px; font-family:var(--mono); font-size:.78rem; resize:vertical;}
-.device-box{display:none; gap:6px;}
-.device-box.show{display:grid;}
-.device-row{display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:.85rem;}
-.device-row .k{color:var(--muted);}
-.status-pill{font-family:var(--mono); font-size:.8rem; padding:4px 10px; border-radius:20px;
-  border:1px solid var(--border); color:var(--muted); display:inline-block;}
-.status-pill.ok{color:var(--accent); border-color:var(--accent);}
-.status-pill.err{color:var(--danger); border-color:var(--danger);}
-.svc{border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-top:10px; background:var(--panel2);}
-.svc h3{margin:0 0 8px; font-size:.82rem; font-family:var(--mono); color:var(--accent);}
-.char{padding:8px 0; border-top:1px solid var(--border); font-size:.8rem;}
-.char:first-of-type{border-top:none;}
-.char-top{display:flex; justify-content:space-between; align-items:center; gap:10px;}
-.char .uuid{font-family:var(--mono); color:var(--text); overflow-wrap:anywhere;}
-.char .props{color:var(--muted); font-size:.74rem;}
-.char .val{font-family:var(--mono); color:var(--accent2); overflow-wrap:anywhere; max-width:46%; text-align:right;}
-.readbtn, .notifybtn{background:transparent; border:1px solid var(--border); color:var(--text); border-radius:5px;
-  padding:4px 8px; font-size:.72rem; cursor:pointer; flex-shrink:0;}
-.write-row{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;}
-.write-row input,.wifi-row input{flex:1; min-width:140px; background:var(--panel); border:1px solid var(--border); color:var(--text);
-  border-radius:5px; padding:6px 8px; font-family:var(--mono); font-size:.76rem;}
-.write-row button{padding:6px 10px; font-size:.74rem;}
-.wifi-row{display:flex; gap:8px; margin:8px 0 12px; flex-wrap:wrap;}
-.wifi-row input{font-family:inherit; font-size:.9rem; min-width:180px;}
-.wifi-label{display:block; margin-top:12px; font-size:.84rem; font-weight:600;}
-.wifi-warning{margin:8px 0; border-left:3px solid var(--accent2); padding:9px 11px; background:var(--panel2);
-  color:var(--muted); font-size:.8rem; line-height:1.5;}
-.wifi-consent{display:flex; gap:8px; align-items:flex-start; margin:14px 0; color:var(--muted); font-size:.8rem;}
-.wifi-consent input{margin-top:3px;}
-.wifi-status{margin-top:10px; min-height:1.3em; font-size:.82rem; color:var(--muted);}
-.wifi-status.ok{color:var(--accent);}
-.wifi-status.err{color:var(--danger);}
-.server-form{display:grid; gap:10px; max-width:540px;}
-.server-form label{display:grid; gap:5px; font-size:.84rem; font-weight:600;}
-.server-form input{width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
-  border-radius:5px; padding:9px 10px; font:inherit;}
-.server-warning{margin:8px 0 12px; border-left:3px solid var(--accent2); padding:9px 11px; background:var(--panel2);
-  color:var(--muted); font-size:.8rem; line-height:1.5;}
-.server-consent{display:flex !important; grid-template-columns:auto 1fr; align-items:start; gap:8px !important;
-  color:var(--muted); font-size:.8rem !important; font-weight:400 !important;}
-.server-consent input{width:auto; margin:3px 0 0;}
-.server-status{margin-top:10px; min-height:1.3em; font-size:.82rem; color:var(--muted);}
-.server-status.ok{color:var(--accent);}
-.server-status.err{color:var(--danger);}
-.log{font-family:var(--mono); font-size:.7rem; color:var(--muted); margin-top:4px; white-space:pre-wrap; word-break:break-word;}
-.muted-small{color:var(--muted); font-size:.78rem;}
-.theme-switch{position:fixed; top:calc(14px + env(safe-area-inset-top,0px)); right:14px; z-index:5;
-  background:transparent; border:1px solid var(--border); color:var(--muted); border-radius:6px; padding:8px 10px; font-size:.8rem; cursor:pointer;}
-footer{padding:24px 20px 40px; text-align:center;}
-footer p{color:var(--muted); font-size:.78rem; max-width:60ch; margin:0 auto; line-height:1.6;}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:18px}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+header{padding:34px 22px 28px;background:linear-gradient(135deg,#10264b,#1d4d86);color:#fff;border:0}
+header .header-inner{max-width:980px;margin:0 auto}
+header .eyebrow{display:inline-flex;align-items:center;gap:7px;margin-bottom:10px;padding:5px 10px;border:1px solid #ffffff40;border-radius:999px;background:#ffffff12;color:#dbeafe;font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+header h1{margin:0 0 8px;font-size:clamp(1.6rem,4vw,2.15rem);letter-spacing:-.035em;line-height:1.15}
+header p{max-width:680px;margin:0;color:#dbeafe;font-size:.96rem;line-height:1.65}
+main{width:min(980px,100%);margin:0 auto;padding:24px 20px 34px;display:grid;gap:18px}
+.notice{padding:13px 16px;border:1px solid #f3d28b;border-left:4px solid #d99a25;border-radius:12px;background:#fff9e9;color:#76521a;font-size:.87rem;line-height:1.6}
+:root[data-theme="dark"] .notice{background:#352b18;border-color:#765a2b;color:#f6dca4}
+.notice strong{color:inherit}
+section.card{padding:20px 22px;border:1px solid var(--border);border-radius:16px;background:var(--panel);box-shadow:0 5px 18px #0f172a0a}
+section.card h2{display:flex;align-items:center;gap:9px;margin:0 0 13px;color:var(--text);font-size:1.08rem;font-weight:750;letter-spacing:-.015em}
+section.card h2 .step{display:inline-grid;place-items:center;width:27px;height:27px;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:.78rem}
+p{line-height:1.6}
+.muted-small{color:var(--muted);font-size:.84rem;line-height:1.6}
+button{min-height:42px;padding:10px 16px;border:1px solid var(--accent);border-radius:10px;background:var(--accent);color:#fff;font-size:.88rem;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+button:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover);transform:translateY(-1px)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #60a5fa80;outline-offset:2px}
+button.secondary{border-color:var(--border);background:var(--panel);color:var(--text)}
+button.secondary:hover:not(:disabled){background:var(--panel2);border-color:var(--muted)}
+button:disabled{opacity:.48;cursor:not-allowed;transform:none}
+.status-pill{display:inline-flex;align-items:center;min-height:28px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--panel2);color:var(--muted);font-size:.76rem;font-weight:700}
+.status-pill.ok{border-color:#86d6a4;background:#effcf3;color:var(--success)}
+.status-pill.err{border-color:#f2aaaa;background:#fff1f1;color:var(--danger)}
+:root[data-theme="dark"] .status-pill.ok{background:#123322;border-color:#286b43;color:#86efac}
+:root[data-theme="dark"] .status-pill.err{background:#3a1d25;border-color:#7f303b;color:#fca5a5}
+textarea.uuidbox{width:100%;min-height:86px;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--text);font: .8rem/1.55 var(--mono);resize:vertical}
+.device-box{display:none;gap:9px;margin-top:18px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--panel2)}
+.device-box.show{display:grid}
+.device-row{display:grid;grid-template-columns:minmax(110px,160px) 1fr;gap:12px;font-size:.86rem;overflow-wrap:anywhere}
+.device-row .k{color:var(--muted);font-weight:600}
+.svc{margin-top:12px;padding:13px;border:1px solid var(--border);border-radius:12px;background:var(--panel2)}
+.svc h3{margin:0 0 9px;color:var(--accent);font:600 .78rem/1.5 var(--mono);overflow-wrap:anywhere}
+.char{padding:11px 0;border-top:1px solid var(--border);font-size:.82rem}
+.char:first-of-type{border-top:0}
+.char-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.char .uuid{color:var(--text);font: .76rem/1.5 var(--mono);overflow-wrap:anywhere}
+.char .props{margin-top:3px;color:var(--muted);font-size:.73rem}
+.char .val{max-width:48%;color:var(--warning);font: .72rem/1.5 var(--mono);overflow-wrap:anywhere;text-align:right}
+.readbtn,.notifybtn{min-height:32px;padding:5px 9px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text);font-size:.73rem}
+.write-row,.wifi-row{display:flex;gap:9px;flex-wrap:wrap;margin:9px 0 12px}
+.write-row input,.wifi-row input,.server-form input{min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:var(--text);font:inherit}
+.write-row input,.wifi-row input{flex:1}
+.write-row button{min-height:36px;padding:6px 12px;font-size:.76rem}
+.wifi-label{display:block;margin:14px 0 6px;font-size:.86rem;font-weight:700}
+.wifi-warning,.server-warning{margin:13px 0;padding:12px 14px;border:1px solid #f1d69b;border-left:4px solid #d99a25;border-radius:10px;background:#fff9e9;color:#76521a;font-size:.82rem;line-height:1.6;overflow-wrap:anywhere}
+:root[data-theme="dark"] .wifi-warning,:root[data-theme="dark"] .server-warning{background:#352b18;border-color:#765a2b;color:#f6dca4}
+.wifi-consent,.server-consent{display:flex;align-items:flex-start;gap:9px;margin:14px 0;color:var(--muted);font-size:.83rem;line-height:1.5}
+.wifi-consent input,.server-consent input{width:17px;height:17px;flex:0 0 auto;margin:2px 0 0;accent-color:var(--accent)}
+.wifi-status,.server-status{min-height:1.5em;margin-top:12px;padding:10px 12px;border-radius:9px;background:var(--panel2);color:var(--muted);font-size:.84rem;line-height:1.55;overflow-wrap:anywhere}
+.wifi-status.ok,.server-status.ok{background:#effcf3;color:var(--success)}
+.wifi-status.err,.server-status.err{background:#fff1f1;color:var(--danger)}
+:root[data-theme="dark"] .wifi-status.ok,:root[data-theme="dark"] .server-status.ok{background:#123322;color:#86efac}
+:root[data-theme="dark"] .wifi-status.err,:root[data-theme="dark"] .server-status.err{background:#3a1d25;color:#fca5a5}
+.server-form{display:grid;gap:13px;max-width:620px}
+.server-form label{display:grid;gap:6px;font-size:.86rem;font-weight:700}
+.server-form input{width:100%}
+.log{margin-top:6px;color:var(--muted);font: .72rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.theme-switch{position:fixed;top:14px;right:16px;z-index:5;min-height:36px;padding:7px 11px;border:1px solid #ffffff55;border-radius:999px;background:#ffffff18;color:#fff;font-size:.8rem;backdrop-filter:blur(8px)}
+.theme-switch:hover:not(:disabled){background:#ffffff30;border-color:#ffffff80}
+details.advanced{margin-top:12px;padding:12px 14px;border:1px solid var(--border);border-radius:11px;background:var(--panel2)}
+details.advanced summary{color:var(--text);font-size:.86rem;font-weight:700;cursor:pointer}
+details.advanced p{margin-bottom:0}
+footer{padding:4px 20px 34px;text-align:center}
+footer p{max-width:720px;margin:0 auto;color:var(--muted);font-size:.8rem;line-height:1.65}
+@media(max-width:620px){header{padding:28px 18px 24px}.theme-switch{top:10px;right:10px}main{padding:16px 13px 26px;gap:13px}section.card{padding:17px 15px;border-radius:13px}.device-row{grid-template-columns:105px 1fr}.char-top{align-items:flex-start}.char .val{max-width:42%}.wifi-row input{flex-basis:100%}.wifi-row button{width:100%}.write-row input{flex-basis:100%}}
 </style>
 </head>
 <body>
-<button class="theme-switch" id="themeBtn">◐</button>
+<button class="theme-switch" id="themeBtn" type="button" aria-label="Switch colour theme" title="Switch colour theme">◐ Theme</button>
 
 <header>
-  <h1>BLE device scanner</h1>
-  <p>Finds nearby Bluetooth Low Energy devices using your browser's device picker. BLE operations go only to the device you select. The conversation-language form sends an authenticated request to SOFI only when you submit it.</p>
+  <div class="header-inner">
+    <div class="eyebrow">SOFI device tools · Browser-based</div>
+    <h1>Connect and manage your SOFI device</h1>
+    <p>Connect to a nearby robot, inspect its Bluetooth services, configure Wi-Fi over BLE, or submit a conversation-language setting to SOFI. Bluetooth and account-service actions are separate.</p>
+  </div>
 </header>
 
 <main>
   <div class="notice" id="supportNotice">
-    <strong>Before scanning:</strong> this needs Chrome or Edge. On Android, Location must be on (system setting + Chrome permission). Safari and Firefox don't support Web Bluetooth at all.
+    <strong>Browser requirements:</strong> use Chrome or Edge on a secure page (HTTPS or localhost). On Android, turn on Location and allow Chrome to use it. Web Bluetooth is not supported by Safari or Firefox.
   </div>
 
   <div class="notice">
-    <strong>Why some services may be missing:</strong> the browser only lets a page see services whose UUIDs it declared <em>before</em> connecting — this is a privacy limit in the Web Bluetooth spec, not a bug here. If you've already found a custom service UUID (e.g. via <code>chrome://bluetooth-internals</code>), paste it below before scanning so this page is allowed to see it too.
+    <strong>About Bluetooth services:</strong> Chrome only exposes services that this page requests before connecting. If a required custom service is missing, add its UUID in the advanced options below and reconnect.
   </div>
 
   <section class="card">
-    <h2>Service UUIDs to request (one per line — 16-bit short names or full 128-bit UUIDs)</h2>
+    <h2><span class="step">⚙</span> Advanced Bluetooth options</h2>
+    <details class="advanced">
+      <summary>Service UUIDs to request (optional)</summary>
+      <p class="muted-small">One UUID per line. Includes common services, UART services, and the SOFI BluFi provisioning service. Add a custom UUID here before scanning if needed.</p>
     <textarea class="uuidbox" id="uuidBox">battery_service
 device_information
 generic_access
@@ -114,14 +121,14 @@ generic_attribute
 0000fff0-0000-1000-8000-00805f9b34fb
 0000ffff-0000-1000-8000-00805f9b34fb
 6e400001-b5a3-f393-e0a9-e50e24dcca9e</textarea>
-    <p class="muted-small" style="margin-top:8px;">The list includes common services, UART services, and the SOFI BluFi provisioning service. Add other custom UUIDs here before scanning if needed.</p>
+    </details>
   </section>
 
   <section class="card">
-    <h2>Scan</h2>
-    <button id="scanBtn">Scan for device</button>
+    <h2><span class="step">1</span> Find and connect to your robot</h2>
+    <button id="scanBtn" type="button">Find Bluetooth device</button>
     <span class="status-pill" id="statusPill" style="margin-left:10px;">idle</span>
-    <p class="muted-small" style="margin-top:10px;">Only one connection can hold the device at a time — close the SOFI app (and disconnect other tabs) first, and make sure the device is in pairing/advertising mode.</p>
+    <p class="muted-small" style="margin-top:10px;">Tip: close the SOFI app and disconnect other browser tabs first. Make sure your robot is powered on and available for pairing.</p>
 
     <div class="device-box" id="deviceBox">
       <div class="device-row"><span class="k">Name</span><span id="devName">—</span></div>
@@ -134,13 +141,13 @@ generic_attribute
   </section>
 
   <section class="card" id="wifiCard" style="display:none;">
-    <h2>SOFI Wi-Fi setup (BluFi)</h2>
-    <p class="muted-small">Find nearby Wi-Fi names or type the SSID. The robot's provisioning flow expects a 2.4 GHz network.</p>
+    <h2><span class="step">2</span> Set up the robot’s Wi-Fi</h2>
+    <p class="muted-small">Once connected, you can ask the robot to list nearby Wi-Fi networks or enter a network name yourself. The provisioning flow expects a 2.4 GHz network.</p>
     <label class="wifi-label" for="wifiSsid">Wi-Fi name (SSID)</label>
     <div class="wifi-row">
       <input id="wifiSsid" type="text" list="wifiOptions" autocomplete="off" maxlength="32" placeholder="Choose or enter a network name">
       <datalist id="wifiOptions"></datalist>
-      <button class="secondary" id="scanWifiBtn" type="button" disabled>Find Wi-Fi networks</button>
+      <button class="secondary" id="scanWifiBtn" type="button" disabled>Search for networks</button>
     </div>
     <label class="wifi-label" for="wifiPassword">Wi-Fi password</label>
     <div class="wifi-row">
@@ -153,19 +160,19 @@ generic_attribute
       <input id="wifiConsent" type="checkbox">
       <span>I’m authorized to configure this robot and understand the Wi-Fi credentials will be sent to it over BLE.</span>
     </label>
-    <button id="provisionBtn" type="button" disabled>Send Wi-Fi settings to robot</button>
-    <div class="wifi-status" id="wifiStatus" role="status" aria-live="polite">Connect to the robot to begin.</div>
+    <button id="provisionBtn" type="button" disabled>Send Wi-Fi details to robot</button>
+    <div class="wifi-status" id="wifiStatus" role="status" aria-live="polite">Connect to your robot to enable Wi-Fi setup.</div>
   </section>
 
   <section class="card" id="languageCard">
-    <h2>SOFI conversation language (account service)</h2>
-    <p class="muted-small">This is separate from the BLE connection. Enter the device ID shown in the official SOFI app and a conversation-language locale supported by that app. The latest capture confirms ja-JP; en-US, zh-CN, and zh-TW are suggestions only and still need confirmation from SOFI.</p>
+    <h2><span class="step">3</span> Change conversation language</h2>
+    <p class="muted-small">This setting is sent to the SOFI account service, not over the Bluetooth connection above. Use the device ID from the official SOFI app. The captured request confirms <strong>ja-JP</strong>; other locale suggestions may need confirmation from SOFI.</p>
     <div class="server-warning">
-      Submitting sends a POST request to <code>https://ai.iot.api.sofng.cn/api/device/language</code> with your device ID and locale. The access token is sent in a request header and is never saved by this page. By default it is cleared after each attempt; you can opt to keep it in this tab for retries. It is cleared when the tab closes. Do not retain a token that has been exposed; use only your account and device.
+      When you submit, this page sends your device ID and selected locale to SOFI at <code>https://ai.iot.api.sofng.cn/api/device/language</code>. Your access token is sent in the request header. It is not stored by the page and is cleared after each attempt unless you choose to keep it temporarily in this tab. Never use a token that has been exposed.
     </div>
     <form class="server-form" id="languageForm">
-      <label for="languageDeviceId">SOFI device ID (or MAC from the official app)
-        <input id="languageDeviceId" name="deviceId" type="text" maxlength="128" autocomplete="off" required placeholder="Use the ID from the SOFI app, not the browser BLE ID">
+      <label for="languageDeviceId">Device ID from the official SOFI app
+        <input id="languageDeviceId" name="deviceId" type="text" maxlength="128" autocomplete="off" required placeholder="Enter the identifier shown in the official SOFI app">
       </label>
       <label for="languageCode">Conversation language locale
         <input id="languageCode" name="language" type="text" list="languageOptions" maxlength="35" pattern="[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*" autocomplete="off" required value="ja-JP">
@@ -181,32 +188,34 @@ generic_attribute
       </label>
       <label class="server-consent">
         <input id="languageKeepToken" type="checkbox">
-        <span>Keep the access token in this tab after each attempt so I can retry.</span>
+        <span>Keep token temporarily in this tab for retries (not recommended on shared devices).</span>
       </label>
       <label class="server-consent">
         <input id="languageConsent" type="checkbox" required>
-        <span>I authorize sending this language change to SOFI for my device.</span>
+        <span>I confirm that I am authorized to change the conversation language for this device.</span>
       </label>
-      <div><button id="languageSubmit" type="submit" disabled>Send language setting</button></div>
+      <div><button id="languageSubmit" type="submit" disabled>Submit language change</button></div>
     </form>
-    <div class="server-status" id="languageStatus" role="status" aria-live="polite">No request sent.</div>
+    <div class="server-status" id="languageStatus" role="status" aria-live="polite">No language-setting request has been sent.</div>
   </section>
 
   <section class="card" id="servicesCard" style="display:none;">
-    <h2>Services &amp; characteristics</h2>
+    <h2><span class="step">↳</span> Bluetooth services and characteristics</h2>
     <div id="servicesOut"><p class="muted-small">—</p></div>
   </section>
 </main>
 
 <footer>
-  <p>This only surfaces services whose UUIDs you declared above, plus what the device allows. A device using a protected/bonded-only characteristic may refuse reads or writes until properly paired at the OS level. Writing unknown bytes to an unknown characteristic can put a device into an unexpected state — start with reads before experimenting with writes.</p>
+  <p>Advanced inspection: only services requested above and exposed by the device are shown. Some protected characteristics require operating-system pairing. Avoid writing unknown data to characteristics; an unsupported command may cause unexpected device behaviour.</p>
 </footer>
 
 <script>
 const themeBtn = document.getElementById("themeBtn");
+themeBtn.textContent = document.documentElement.dataset.theme === "dark" ? "☀ Light" : "◐ Dark";
 themeBtn.addEventListener("click", () => {
   const r = document.documentElement;
   r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark";
+  themeBtn.textContent = r.dataset.theme === "dark" ? "☀ Light" : "◐ Dark";
 });
 
 const scanBtn = document.getElementById("scanBtn");
