@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BLE Device Scanner</title>
+<meta name="claude:search" content="A Web Bluetooth scanner page for finding and inspecting nearby Bluetooth Low Energy devices from the browser. Lets you trigger the browser's device picker with a customizable list of service UUIDs, connect to a chosen device, browse its GATT services and characteristics, read values, subscribe to notifications, and write bytes to writable characteristics. Useful for debugging BLE-based IoT device pairing and command protocols. Requires Chrome or Edge; not supported on Safari or Firefox.">
+<style>
+:root{
+  --bg:#0b0d10; --panel:#14171c; --panel2:#1b1f26; --border:#2a2f38;
+  --text:#e4e7ec; --muted:#8b93a1; --accent:#5fb3a3; --accent2:#e0a458;
+  --danger:#d9705f; --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){ --bg:#f5f6f8; --panel:#fff; --panel2:#eef0f3; --border:#d7dbe2; --text:#1a1d22; --muted:#5a6270; }
+}
+:root[data-theme="light"]{ --bg:#f5f6f8; --panel:#fff; --panel2:#eef0f3; --border:#d7dbe2; --text:#1a1d22; --muted:#5a6270; }
+*{box-sizing:border-box;}
+html{scroll-padding-top:env(safe-area-inset-top,0px);}
+body{margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); min-height:100%;}
+header{padding:20px 20px 16px; border-bottom:1px solid var(--border); background:var(--panel);}
+header h1{margin:0 0 4px; font-size:1.25rem; letter-spacing:-0.01em;}
+header p{margin:0; color:var(--muted); font-size:.9rem; max-width:62ch; line-height:1.5;}
+main{max-width:860px; margin:0 auto; padding:20px; display:grid; gap:16px;}
+.notice{background:var(--panel2); border:1px solid var(--border); border-left:3px solid var(--accent2);
+  border-radius:8px; padding:12px 14px; font-size:.85rem; color:var(--muted); line-height:1.55;}
+.notice strong{color:var(--text);}
+section.card{background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px 18px;}
+section.card h2{margin:0 0 12px; font-size:.78rem; color:var(--muted); font-weight:600;}
+button{background:var(--accent); color:#0b0d10; border:none; border-radius:6px; padding:10px 16px;
+  font-size:.88rem; font-weight:600; cursor:pointer;}
+button.secondary{background:transparent; color:var(--text); border:1px solid var(--border);}
+button:disabled{opacity:.5; cursor:not-allowed;}
+textarea.uuidbox{width:100%; min-height:64px; background:var(--panel2); border:1px solid var(--border);
+  color:var(--text); border-radius:6px; padding:9px 10px; font-family:var(--mono); font-size:.78rem; resize:vertical;}
+.device-box{display:none; gap:6px;}
+.device-box.show{display:grid;}
+.device-row{display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:.85rem;}
+.device-row .k{color:var(--muted);}
+.status-pill{font-family:var(--mono); font-size:.8rem; padding:4px 10px; border-radius:20px;
+  border:1px solid var(--border); color:var(--muted); display:inline-block;}
+.status-pill.ok{color:var(--accent); border-color:var(--accent);}
+.status-pill.err{color:var(--danger); border-color:var(--danger);}
+.svc{border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-top:10px; background:var(--panel2);}
+.svc h3{margin:0 0 8px; font-size:.82rem; font-family:var(--mono); color:var(--accent);}
+.char{padding:8px 0; border-top:1px solid var(--border); font-size:.8rem;}
+.char:first-of-type{border-top:none;}
+.char-top{display:flex; justify-content:space-between; align-items:center; gap:10px;}
+.char .uuid{font-family:var(--mono); color:var(--text); overflow-wrap:anywhere;}
+.char .props{color:var(--muted); font-size:.74rem;}
+.char .val{font-family:var(--mono); color:var(--accent2); overflow-wrap:anywhere; max-width:46%; text-align:right;}
+.readbtn, .notifybtn{background:transparent; border:1px solid var(--border); color:var(--text); border-radius:5px;
+  padding:4px 8px; font-size:.72rem; cursor:pointer; flex-shrink:0;}
+.write-row{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;}
+.write-row input,.wifi-row input{flex:1; min-width:140px; background:var(--panel); border:1px solid var(--border); color:var(--text);
+  border-radius:5px; padding:6px 8px; font-family:var(--mono); font-size:.76rem;}
+.write-row button{padding:6px 10px; font-size:.74rem;}
+.wifi-row{display:flex; gap:8px; margin:8px 0 12px; flex-wrap:wrap;}
+.wifi-row input{font-family:inherit; font-size:.9rem; min-width:180px;}
+.wifi-label{display:block; margin-top:12px; font-size:.84rem; font-weight:600;}
+.wifi-warning{margin:8px 0; border-left:3px solid var(--accent2); padding:9px 11px; background:var(--panel2);
+  color:var(--muted); font-size:.8rem; line-height:1.5;}
+.wifi-consent{display:flex; gap:8px; align-items:flex-start; margin:14px 0; color:var(--muted); font-size:.8rem;}
+.wifi-consent input{margin-top:3px;}
+.wifi-status{margin-top:10px; min-height:1.3em; font-size:.82rem; color:var(--muted);}
+.wifi-status.ok{color:var(--accent);}
+.wifi-status.err{color:var(--danger);}
+.server-form{display:grid; gap:10px; max-width:540px;}
+.server-form label{display:grid; gap:5px; font-size:.84rem; font-weight:600;}
+.server-form input{width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+  border-radius:5px; padding:9px 10px; font:inherit;}
+.server-warning{margin:8px 0 12px; border-left:3px solid var(--accent2); padding:9px 11px; background:var(--panel2);
+  color:var(--muted); font-size:.8rem; line-height:1.5;}
+.server-consent{display:flex !important; grid-template-columns:auto 1fr; align-items:start; gap:8px !important;
+  color:var(--muted); font-size:.8rem !important; font-weight:400 !important;}
+.server-consent input{width:auto; margin:3px 0 0;}
+.server-status{margin-top:10px; min-height:1.3em; font-size:.82rem; color:var(--muted);}
+.server-status.ok{color:var(--accent);}
+.server-status.err{color:var(--danger);}
+.log{font-family:var(--mono); font-size:.7rem; color:var(--muted); margin-top:4px; white-space:pre-wrap; word-break:break-word;}
+.muted-small{color:var(--muted); font-size:.78rem;}
+.theme-switch{position:fixed; top:calc(14px + env(safe-area-inset-top,0px)); right:14px; z-index:5;
+  background:transparent; border:1px solid var(--border); color:var(--muted); border-radius:6px; padding:8px 10px; font-size:.8rem; cursor:pointer;}
+footer{padding:24px 20px 40px; text-align:center;}
+footer p{color:var(--muted); font-size:.78rem; max-width:60ch; margin:0 auto; line-height:1.6;}
+</style>
+</head>
+<body>
+<button class="theme-switch" id="themeBtn">◐</button>
+
+<header>
+  <h1>BLE device scanner</h1>
+  <p>Finds nearby Bluetooth Low Energy devices using your browser's device picker. BLE operations go only to the device you select. The conversation-language form sends an authenticated request to SOFI only when you submit it.</p>
+</header>
+
+<main>
+  <div class="notice" id="supportNotice">
+    <strong>Before scanning:</strong> this needs Chrome or Edge. On Android, Location must be on (system setting + Chrome permission). Safari and Firefox don't support Web Bluetooth at all.
+  </div>
+
+  <div class="notice">
+    <strong>Why some services may be missing:</strong> the browser only lets a page see services whose UUIDs it declared <em>before</em> connecting — this is a privacy limit in the Web Bluetooth spec, not a bug here. If you've already found a custom service UUID (e.g. via <code>chrome://bluetooth-internals</code>), paste it below before scanning so this page is allowed to see it too.
+  </div>
+
+  <section class="card">
+    <h2>Service UUIDs to request (one per line — 16-bit short names or full 128-bit UUIDs)</h2>
+    <textarea class="uuidbox" id="uuidBox">battery_service
+device_information
+generic_access
+generic_attribute
+0000ffe0-0000-1000-8000-00805f9b34fb
+0000fff0-0000-1000-8000-00805f9b34fb
+0000ffff-0000-1000-8000-00805f9b34fb
+6e400001-b5a3-f393-e0a9-e50e24dcca9e</textarea>
+    <p class="muted-small" style="margin-top:8px;">The list includes common services, UART services, and the SOFI BluFi provisioning service. Add other custom UUIDs here before scanning if needed.</p>
+  </section>
+
+  <section class="card">
+    <h2>Scan</h2>
+    <button id="scanBtn">Scan for device</button>
+    <span class="status-pill" id="statusPill" style="margin-left:10px;">idle</span>
+    <p class="muted-small" style="margin-top:10px;">Only one connection can hold the device at a time — close the SOFI app (and disconnect other tabs) first, and make sure the device is in pairing/advertising mode.</p>
+
+    <div class="device-box" id="deviceBox">
+      <div class="device-row"><span class="k">Name</span><span id="devName">—</span></div>
+      <div class="device-row"><span class="k">Device ID</span><span id="devId">—</span></div>
+      <div class="device-row"><span class="k">GATT connected</span><span id="devConn">—</span></div>
+      <div style="margin-top:8px;">
+        <button class="secondary" id="disconnectBtn">Disconnect</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="wifiCard" style="display:none;">
+    <h2>SOFI Wi-Fi setup (BluFi)</h2>
+    <p class="muted-small">Find nearby Wi-Fi names or type the SSID. The robot's provisioning flow expects a 2.4 GHz network.</p>
+    <label class="wifi-label" for="wifiSsid">Wi-Fi name (SSID)</label>
+    <div class="wifi-row">
+      <input id="wifiSsid" type="text" list="wifiOptions" autocomplete="off" maxlength="32" placeholder="Choose or enter a network name">
+      <datalist id="wifiOptions"></datalist>
+      <button class="secondary" id="scanWifiBtn" type="button" disabled>Find Wi-Fi networks</button>
+    </div>
+    <label class="wifi-label" for="wifiPassword">Wi-Fi password</label>
+    <div class="wifi-row">
+      <input id="wifiPassword" type="password" autocomplete="new-password" placeholder="Enter password on this device">
+    </div>
+    <div class="wifi-warning">
+      The APK sends SSID/password data in BLE packets; its packet builder shows no app-level encryption. Use only a robot you own/control, already bound to your account in the official app, and a trusted BLE connection. This page does not verify account ownership, store the password, or send it to a web server.
+    </div>
+    <label class="wifi-consent">
+      <input id="wifiConsent" type="checkbox">
+      <span>I’m authorized to configure this robot and understand the Wi-Fi credentials will be sent to it over BLE.</span>
+    </label>
+    <button id="provisionBtn" type="button" disabled>Send Wi-Fi settings to robot</button>
+    <div class="wifi-status" id="wifiStatus" role="status" aria-live="polite">Connect to the robot to begin.</div>
+  </section>
+
+  <section class="card" id="languageCard">
+    <h2>SOFI conversation language (account service)</h2>
+    <p class="muted-small">This is separate from the BLE connection. Enter the device ID shown in the official SOFI app and a conversation-language locale supported by that app. The latest capture confirms ja-JP; en-US, zh-CN, and zh-TW are suggestions only and still need confirmation from SOFI.</p>
+    <div class="server-warning">
+      Submitting sends a POST request to <code>https://ai.iot.api.sofng.cn/api/device/language</code> with your device ID and locale. The access token is sent in a request header and is never saved by this page. By default it is cleared after each attempt; you can opt to keep it in this tab for retries. It is cleared when the tab closes. Do not retain a token that has been exposed; use only your account and device.
+    </div>
+    <form class="server-form" id="languageForm">
+      <label for="languageDeviceId">SOFI device ID (or MAC from the official app)
+        <input id="languageDeviceId" name="deviceId" type="text" maxlength="128" autocomplete="off" required placeholder="Use the ID from the SOFI app, not the browser BLE ID">
+      </label>
+      <label for="languageCode">Conversation language locale
+        <input id="languageCode" name="language" type="text" list="languageOptions" maxlength="35" pattern="[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*" autocomplete="off" required value="ja-JP">
+        <datalist id="languageOptions">
+          <option value="ja-JP" label="Japanese">
+          <option value="en-US" label="English">
+          <option value="zh-CN" label="Chinese (Simplified)">
+          <option value="zh-TW" label="Chinese (Traditional)">
+        </datalist>
+      </label>
+      <label for="languageToken">SOFI account access token
+        <input id="languageToken" name="accessToken" type="password" autocomplete="new-password" required placeholder="Paste locally; do not share it">
+      </label>
+      <label class="server-consent">
+        <input id="languageKeepToken" type="checkbox">
+        <span>Keep the access token in this tab after each attempt so I can retry.</span>
+      </label>
+      <label class="server-consent">
+        <input id="languageConsent" type="checkbox" required>
+        <span>I authorize sending this language change to SOFI for my device.</span>
+      </label>
+      <div><button id="languageSubmit" type="submit" disabled>Send language setting</button></div>
+    </form>
+    <div class="server-status" id="languageStatus" role="status" aria-live="polite">No request sent.</div>
+  </section>
+
+  <section class="card" id="servicesCard" style="display:none;">
+    <h2>Services &amp; characteristics</h2>
+    <div id="servicesOut"><p class="muted-small">—</p></div>
+  </section>
+</main>
+
+<footer>
+  <p>This only surfaces services whose UUIDs you declared above, plus what the device allows. A device using a protected/bonded-only characteristic may refuse reads or writes until properly paired at the OS level. Writing unknown bytes to an unknown characteristic can put a device into an unexpected state — start with reads before experimenting with writes.</p>
+</footer>
+
+<script>
+const themeBtn = document.getElementById("themeBtn");
+themeBtn.addEventListener("click", () => {
+  const r = document.documentElement;
+  r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark";
+});
+
+const scanBtn = document.getElementById("scanBtn");
+const statusPill = document.getElementById("statusPill");
+const deviceBox = document.getElementById("deviceBox");
+const servicesCard = document.getElementById("servicesCard");
+const servicesOut = document.getElementById("servicesOut");
+const supportNotice = document.getElementById("supportNotice");
+const uuidBox = document.getElementById("uuidBox");
+const wifiCard = document.getElementById("wifiCard");
+const wifiSsid = document.getElementById("wifiSsid");
+const wifiPassword = document.getElementById("wifiPassword");
+const wifiOptions = document.getElementById("wifiOptions");
+const scanWifiBtn = document.getElementById("scanWifiBtn");
+const provisionBtn = document.getElementById("provisionBtn");
+const wifiConsent = document.getElementById("wifiConsent");
+const wifiStatus = document.getElementById("wifiStatus");
+const languageForm = document.getElementById("languageForm");
+const languageDeviceId = document.getElementById("languageDeviceId");
+const languageCode = document.getElementById("languageCode");
+const languageToken = document.getElementById("languageToken");
+const languageKeepToken = document.getElementById("languageKeepToken");
+const languageConsent = document.getElementById("languageConsent");
+const languageSubmit = document.getElementById("languageSubmit");
+const languageStatus = document.getElementById("languageStatus");
+
+const BLUFI_SERVICE = "0000ffff-0000-1000-8000-00805f9b34fb";
+const BLUFI_WRITE = "0000ff01-0000-1000-8000-00805f9b34fb";
+const BLUFI_NOTIFY = "0000ff02-0000-1000-8000-00805f9b34fb";
+const SOFI_API_BASE = "https://ai.iot.api.sofng.cn/api";
+
+if (!navigator.bluetooth) {
+  supportNotice.innerHTML = "<strong>Web Bluetooth isn't available in this browser.</strong> Open this page in Chrome or Edge (desktop or Android) instead.";
+  scanBtn.disabled = true;
+}
+
+let currentDevice = null;
+let blufiWrite = null;
+let blufiNotify = null;
+let blufiSequence = 0;
+let blufiFragment = [];
+let blufiFragmentSubtype = null;
+let wifiListPending = false;
+let wifiListTimer = null;
+let provisioning = false;
+let provisioningTimer = null;
+
+function setStatus(text, kind) {
+  statusPill.textContent = text;
+  statusPill.className = "status-pill" + (kind ? " " + kind : "");
+}
+
+function fmtProps(c) {
+  const flags = [];
+  if (c.properties.read) flags.push("read");
+  if (c.properties.write) flags.push("write");
+  if (c.properties.writeWithoutResponse) flags.push("write-no-resp");
+  if (c.properties.notify) flags.push("notify");
+  if (c.properties.indicate) flags.push("indicate");
+  return flags.join(", ") || "—";
+}
+
+function bytesToHexAndText(buf) {
+  const arr = new Uint8Array(buf);
+  const hex = Array.from(arr).map(b => b.toString(16).padStart(2, "0")).join(" ");
+  let text = "";
+  try { text = new TextDecoder().decode(arr); } catch (_) {}
+  const printable = /^[\x20-\x7e]*$/.test(text) && text.trim().length > 0;
+  return printable ? `${hex}  ("${text}")` : hex || "(empty)";
+}
+
+function parseHexInput(str) {
+  const clean = str.trim().replace(/0x/gi, "").replace(/[,\s]+/g, " ").trim();
+  if (!clean) return new Uint8Array(0);
+  const parts = clean.split(" ").filter(Boolean);
+  const bytes = parts.map(p => {
+    const n = parseInt(p, 16);
+    if (isNaN(n) || n < 0 || n > 255) throw new Error(`"${p}" is not a valid hex byte`);
+    return n;
+  });
+  return new Uint8Array(bytes);
+}
+
+function updateWifiControls() {
+  const ready = !!blufiWrite && !!currentDevice && currentDevice.gatt.connected &&
+    /sofng/i.test(currentDevice.name || "");
+  scanWifiBtn.disabled = !ready || wifiListPending;
+  provisionBtn.disabled = !ready || provisioning || !wifiConsent.checked ||
+    !wifiSsid.value.trim() || !wifiPassword.value;
+}
+
+function setWifiStatus(message, kind) {
+  wifiStatus.textContent = message;
+  wifiStatus.className = "wifi-status" + (kind ? " " + kind : "");
+}
+
+function clearWifiTimers() {
+  if (wifiListTimer) clearTimeout(wifiListTimer);
+  if (provisioningTimer) clearTimeout(provisioningTimer);
+  wifiListTimer = null;
+  provisioningTimer = null;
+  wifiListPending = false;
+  provisioning = false;
+  updateWifiControls();
+}
+
+function utf8Bytes(text) {
+  return new TextEncoder().encode(text);
+}
+
+function buildBlufiPacket(frameType, subtype, payload = new Uint8Array(0)) {
+  if (payload.length > 255) throw new Error("SSID/password is too long for the device protocol.");
+  const packet = new Uint8Array(4 + payload.length);
+  packet[0] = ((subtype << 2) | frameType) & 0xff;
+  packet[1] = 0;
+  packet[2] = blufiSequence;
+  packet[3] = payload.length;
+  packet.set(payload, 4);
+  blufiSequence = (blufiSequence + 1) & 0xff;
+  return packet;
+}
+
+async function writeBlufiPacket(frameType, subtype, payload) {
+  if (!blufiWrite) throw new Error("BluFi write characteristic is not available.");
+  const packet = buildBlufiPacket(frameType, subtype, payload);
+  if (blufiWrite.properties.write && blufiWrite.writeValueWithResponse) {
+    await blufiWrite.writeValueWithResponse(packet);
+  } else if (blufiWrite.properties.writeWithoutResponse && blufiWrite.writeValueWithoutResponse) {
+    await blufiWrite.writeValueWithoutResponse(packet);
+  } else if (blufiWrite.writeValue) {
+    await blufiWrite.writeValue(packet);
+  } else {
+    throw new Error("This browser cannot write to the BluFi characteristic.");
+  }
+  await new Promise(resolve => setTimeout(resolve, 150));
+}
+
+function joinBytes(a, b) {
+  const joined = new Uint8Array(a.length + b.length);
+  joined.set(a);
+  joined.set(b, a.length);
+  return joined;
+}
+
+function parseBlufiWifiList(payload) {
+  const networks = [];
+  let i = 0;
+  while (i + 2 <= payload.length) {
+    const length = payload[i];
+    if (length <= 0) {
+      i += 1;
+      continue;
+    }
+    if (length === 1 || i + 1 + length > payload.length) break;
+    const rssiByte = payload[i + 1];
+    const ssidLength = length - 1;
+    i += 2;
+    const ssidBytes = payload.slice(i, i + ssidLength);
+    i += ssidLength;
+    const rssi = rssiByte > 127 ? rssiByte - 256 : rssiByte;
+    const ssid = new TextDecoder("utf-8", { fatal: false }).decode(ssidBytes);
+    if (ssid && !networks.some(network => network.ssid === ssid)) networks.push({ ssid, rssi });
+  }
+  return networks.sort((a, b) => b.rssi - a.rssi);
+}
+
+function handleBlufiNotification(value) {
+  const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (bytes.length < 4) return;
+  const frameType = bytes[0] & 0x03;
+  const subtype = bytes[0] >> 2;
+  const flags = bytes[1];
+  const payloadEnd = Math.min(bytes.length - ((flags & 0x02) ? 2 : 0), 4 + bytes[3]);
+  if (payloadEnd < 4) return;
+  let payload = bytes.slice(4, payloadEnd);
+
+  if (flags & 0x10) {
+    payload = payload.length >= 2 ? payload.slice(2) : new Uint8Array(0);
+    blufiFragmentSubtype = subtype;
+    blufiFragment = joinBytes(blufiFragment, payload);
+    return;
+  }
+  if (blufiFragment.length) {
+    if (blufiFragmentSubtype === subtype) payload = joinBytes(blufiFragment, payload);
+    blufiFragment = [];
+    blufiFragmentSubtype = null;
+  }
+
+  if (frameType !== 1) return;
+  if (subtype === 17) {
+    if (wifiListTimer) clearTimeout(wifiListTimer);
+    wifiListTimer = null;
+    wifiListPending = false;
+    const networks = parseBlufiWifiList(payload);
+    wifiOptions.replaceChildren();
+    for (const network of networks) {
+      const option = document.createElement("option");
+      option.value = network.ssid;
+      option.label = `${network.ssid} (${network.rssi} dBm)`;
+      wifiOptions.appendChild(option);
+    }
+    setWifiStatus(networks.length
+      ? `Found ${networks.length} network(s). Choose or type an SSID.`
+      : "No networks found; you can type the SSID manually.", networks.length ? "ok" : "");
+    updateWifiControls();
+    return;
+  }
+  if (subtype === 15 && payload.length >= 2) {
+    const state = payload[1];
+    if (state === 0) {
+      clearWifiTimers();
+      wifiPassword.value = "";
+      setWifiStatus("Robot reports Wi-Fi connected.", "ok");
+    } else if (state === 1) {
+      clearWifiTimers();
+      wifiPassword.value = "";
+      setWifiStatus("Robot reports Wi-Fi authentication failed. Check the password/router security.", "err");
+    } else if (state === 2) {
+      setWifiStatus("Robot is connecting to Wi-Fi…");
+    } else if (state === 3) {
+      setWifiStatus("Robot joined the Wi-Fi network and is waiting for an IP address…");
+    }
+    return;
+  }
+  if (subtype === 18) {
+    const messages = {
+      1: "Wi-Fi password was rejected or authentication timed out.",
+      2: "Network not found. The robot may require a 2.4 GHz network.",
+      3: "Wi-Fi authentication failed; check the password and router security."
+    };
+    clearWifiTimers();
+    wifiPassword.value = "";
+    setWifiStatus(messages[payload[0]] || "Robot returned a provisioning error.", "err");
+  }
+}
+
+async function setupBlufi(server) {
+  wifiCard.style.display = "block";
+  blufiWrite = null;
+  blufiNotify = null;
+  try {
+    const service = await server.getPrimaryService(BLUFI_SERVICE);
+    const [writeCharacteristic, notifyCharacteristic] = await Promise.all([
+      service.getCharacteristic(BLUFI_WRITE),
+      service.getCharacteristic(BLUFI_NOTIFY)
+    ]);
+    if (!(writeCharacteristic.properties.write || writeCharacteristic.properties.writeWithoutResponse)) {
+      throw new Error("BluFi write characteristic is not writable.");
+    }
+    if (!(notifyCharacteristic.properties.notify || notifyCharacteristic.properties.indicate)) {
+      throw new Error("BluFi notification characteristic is unavailable.");
+    }
+    blufiWrite = writeCharacteristic;
+    blufiNotify = notifyCharacteristic;
+    blufiSequence = 0;
+    blufiFragment = [];
+    blufiFragmentSubtype = null;
+    await blufiNotify.startNotifications();
+    blufiNotify.addEventListener("characteristicvaluechanged", event => {
+      handleBlufiNotification(event.target.value);
+    });
+    setWifiStatus("BluFi ready. Find networks, then enter the Wi-Fi password.");
+  } catch (err) {
+    setWifiStatus(`Wi-Fi provisioning service unavailable: ${err.message}`, "err");
+  }
+  updateWifiControls();
+}
+
+async function requestWifiNetworks() {
+  if (!blufiWrite || wifiListPending) return;
+  wifiListPending = true;
+  setWifiStatus("Requesting Wi-Fi networks from the robot…");
+  updateWifiControls();
+  wifiListTimer = setTimeout(() => {
+    wifiListPending = false;
+    wifiListTimer = null;
+    setWifiStatus("Wi-Fi scan timed out. You can enter the SSID manually.", "err");
+    updateWifiControls();
+  }, 15000);
+  try {
+    await writeBlufiPacket(0, 9);
+  } catch (err) {
+    clearWifiTimers();
+    setWifiStatus(`Could not request Wi-Fi networks: ${err.message}`, "err");
+  }
+}
+
+async function provisionWifi() {
+  const ssid = wifiSsid.value;
+  const password = wifiPassword.value;
+  if (!blufiWrite || !ssid.trim() || !password || !wifiConsent.checked || provisioning) return;
+  if (!currentDevice || !/sofng/i.test(currentDevice.name || "")) {
+    setWifiStatus("Provisioning is enabled only for a device advertising a SOFNG name.", "err");
+    return;
+  }
+  const ssidBytes = utf8Bytes(ssid);
+  const passwordBytes = utf8Bytes(password);
+  if (ssidBytes.length > 32) {
+    setWifiStatus("SSID must be 32 UTF-8 bytes or fewer.", "err");
+    return;
+  }
+  if (passwordBytes.length > 255) {
+    setWifiStatus("Password is too long for the device protocol.", "err");
+    return;
+  }
+  if (!window.confirm(`Send Wi-Fi settings for “${ssid}” to the selected robot over BLE?`)) return;
+
+  provisioning = true;
+  updateWifiControls();
+  setWifiStatus("Sending Wi-Fi settings to the robot…");
+  provisioningTimer = setTimeout(() => {
+    provisioning = false;
+    provisioningTimer = null;
+    wifiPassword.value = "";
+    setWifiStatus("No connection result received before timeout. Check the robot and Wi-Fi network.", "err");
+    updateWifiControls();
+  }, 60000);
+
+  try {
+    await writeBlufiPacket(0, 2, new Uint8Array([1]));
+    await writeBlufiPacket(1, 2, ssidBytes);
+    await writeBlufiPacket(1, 3, passwordBytes);
+    wifiPassword.value = "";
+    await writeBlufiPacket(0, 3);
+    setWifiStatus("Settings sent. Waiting for the robot to join Wi-Fi…");
+  } catch (err) {
+    clearWifiTimers();
+    wifiPassword.value = "";
+    setWifiStatus(`Provisioning write failed: ${err.message}`, "err");
+  }
+}
+
+function getRequestedServices() {
+  return Array.from(new Set([BLUFI_SERVICE, ...uuidBox.value
+    .split("\n")
+    .map(s => s.trim())
+    .filter(Boolean)]));
+}
+
+async function loadServices(server) {
+  servicesOut.innerHTML = "";
+  servicesCard.style.display = "block";
+  let services;
+  try {
+    services = await server.getPrimaryServices();
+  } catch (err) {
+    servicesOut.innerHTML = `<p class="muted-small">Could not list services: ${err.message}</p>`;
+    return;
+  }
+  if (!services.length) {
+    servicesOut.innerHTML = `<p class="muted-small">No services exposed from the requested UUID list. Add more UUIDs above (try chrome://bluetooth-internals to find them) and scan again.</p>`;
+    return;
+  }
+  for (const svc of services) {
+    const svcEl = document.createElement("div");
+    svcEl.className = "svc";
+    svcEl.innerHTML = `<h3>${svc.uuid}</h3>`;
+    let chars = [];
+    try { chars = await svc.getCharacteristics(); } catch (_) {}
+    if (!chars.length) {
+      svcEl.innerHTML += `<p class="muted-small">No characteristics readable from this service.</p>`;
+    }
+    for (const ch of chars) {
+      const row = document.createElement("div");
+      row.className = "char";
+      const canRead = ch.properties.read;
+      const canWrite = ch.properties.write || ch.properties.writeWithoutResponse;
+      const canNotify = ch.properties.notify || ch.properties.indicate;
+
+      row.innerHTML = `
+        <div class="char-top">
+          <div>
+            <div class="uuid">${ch.uuid}</div>
+            <div class="props">${fmtProps(ch)}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="val" data-val></span>
+            ${canRead ? '<button class="readbtn" data-read>Read</button>' : ''}
+            ${canNotify ? '<button class="notifybtn" data-notify>Subscribe</button>' : ''}
+          </div>
+        </div>
+        ${canWrite ? `
+        <div class="write-row">
+          <input type="text" placeholder="hex bytes, e.g. 01 0a ff" data-writeinput>
+          <button data-writebtn>Write</button>
+        </div>` : ''}
+        <div class="log" data-log></div>
+      `;
+
+      const valEl = row.querySelector("[data-val]");
+      const logEl = row.querySelector("[data-log]");
+
+      if (canRead) {
+        row.querySelector("[data-read]").addEventListener("click", async () => {
+          valEl.textContent = "reading…";
+          try {
+            const dv = await ch.readValue();
+            valEl.textContent = bytesToHexAndText(dv.buffer);
+          } catch (err) {
+            valEl.textContent = "error";
+            logEl.textContent = "Read failed: " + err.message;
+          }
+        });
+      }
+
+      if (canNotify) {
+        const notifyBtn = row.querySelector("[data-notify]");
+        let subscribed = false;
+        notifyBtn.addEventListener("click", async () => {
+          try {
+            if (!subscribed) {
+              await ch.startNotifications();
+              ch.addEventListener("characteristicvaluechanged", (e) => {
+                valEl.textContent = bytesToHexAndText(e.target.value.buffer);
+                logEl.textContent = "notification @ " + new Date().toLocaleTimeString();
+              });
+              subscribed = true;
+              notifyBtn.textContent = "Unsubscribe";
+              logEl.textContent = "Subscribed — waiting for notifications…";
+            } else {
+              await ch.stopNotifications();
+              subscribed = false;
+              notifyBtn.textContent = "Subscribe";
+              logEl.textContent = "Unsubscribed.";
+            }
+          } catch (err) {
+            logEl.textContent = "Notify error: " + err.message;
+          }
+        });
+      }
+
+      if (canWrite) {
+        const input = row.querySelector("[data-writeinput]");
+        const writeBtn = row.querySelector("[data-writebtn]");
+        writeBtn.addEventListener("click", async () => {
+          let bytes;
+          try {
+            bytes = parseHexInput(input.value);
+          } catch (err) {
+            logEl.textContent = "Input error: " + err.message;
+            return;
+          }
+          logEl.textContent = "writing…";
+          try {
+            if (ch.properties.write) {
+              await ch.writeValueWithResponse(bytes);
+            } else {
+              await ch.writeValueWithoutResponse(bytes);
+            }
+            logEl.textContent = "Wrote " + bytes.length + " byte(s) at " + new Date().toLocaleTimeString() + ". If the characteristic also supports read/notify, check there for a response.";
+          } catch (err) {
+            logEl.textContent = "Write failed: " + err.message;
+          }
+        });
+      }
+
+      svcEl.appendChild(row);
+    }
+    servicesOut.appendChild(svcEl);
+  }
+}
+
+scanBtn.addEventListener("click", async () => {
+  setStatus("waiting for picker…");
+  const optionalServices = getRequestedServices();
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices
+    });
+    currentDevice = device;
+    document.getElementById("devName").textContent = device.name || "(no advertised name)";
+    document.getElementById("devId").textContent = device.id;
+    deviceBox.classList.add("show");
+    setStatus("device selected", "ok");
+
+    device.addEventListener("gattserverdisconnected", () => {
+      document.getElementById("devConn").textContent = "false";
+      setStatus("disconnected");
+      clearWifiTimers();
+      blufiWrite = null;
+      blufiNotify = null;
+      wifiPassword.value = "";
+      setWifiStatus("Disconnected. Credentials cleared.", "");
+      updateWifiControls();
+    });
+
+    setStatus("connecting to GATT…");
+    const server = await device.gatt.connect();
+    document.getElementById("devConn").textContent = "true";
+    setStatus("connected", "ok");
+    await loadServices(server);
+    await setupBlufi(server);
+  } catch (err) {
+    setStatus("failed / cancelled", "err");
+    servicesCard.style.display = "none";
+    console.error(err);
+  }
+});
+
+document.getElementById("disconnectBtn").addEventListener("click", () => {
+  if (currentDevice && currentDevice.gatt.connected) {
+    currentDevice.gatt.disconnect();
+  }
+  clearWifiTimers();
+  blufiWrite = null;
+  blufiNotify = null;
+  wifiPassword.value = "";
+  updateWifiControls();
+  servicesCard.style.display = "none";
+});
+
+scanWifiBtn.addEventListener("click", requestWifiNetworks);
+provisionBtn.addEventListener("click", provisionWifi);
+wifiSsid.addEventListener("input", updateWifiControls);
+wifiPassword.addEventListener("input", updateWifiControls);
+wifiConsent.addEventListener("change", updateWifiControls);
+
+function updateLanguageControls() {
+  languageSubmit.disabled = !languageDeviceId.value.trim() || !languageCode.value.trim() ||
+    !languageCode.validity.valid || !languageToken.value || !languageConsent.checked;
+}
+
+function setLanguageStatus(message, kind) {
+  languageStatus.textContent = message;
+  languageStatus.className = "server-status" + (kind ? " " + kind : "");
+}
+
+async function submitConversationLanguage(event) {
+  event.preventDefault();
+  if (!languageForm.reportValidity() || !languageConsent.checked || languageSubmit.disabled) return;
+
+  const deviceId = languageDeviceId.value.trim();
+  const language = languageCode.value.trim();
+  const token = languageToken.value.trim();
+  if (!deviceId || !language || !token) return;
+  if (!window.confirm(`Send conversation language “${language}” to SOFI for device ${deviceId}?`)) {
+    if (!languageKeepToken.checked) languageToken.value = "";
+    updateLanguageControls();
+    return;
+  }
+
+  languageSubmit.disabled = true;
+  setLanguageStatus("Sending the language setting to SOFI…");
+  try {
+    const response = await fetch(`${SOFI_API_BASE}/device/language`, {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": "en-US",
+        "Access-Token": token
+      },
+      body: JSON.stringify({ device_id: deviceId, language })
+    });
+    let result;
+    try {
+      result = await response.json();
+    } catch (err) {
+      throw new Error(`SOFI returned an unreadable response (HTTP ${response.status}).`);
+    }
+    if (!response.ok) {
+      const detail = result && result.msg ? `: ${result.msg}` : "";
+      throw new Error(`SOFI returned HTTP ${response.status}${detail}`);
+    }
+    if (!result || typeof result !== "object" || result.code !== 0) {
+      const code = result && result.code !== undefined ? ` code ${result.code}` : " no success code";
+      const detail = result && result.msg ? `: ${result.msg}` : "";
+      throw new Error(`SOFI returned HTTP ${response.status} with${code}${detail}`);
+    }
+
+    const data = result.data && typeof result.data === "object" ? result.data : {};
+    const savedLanguage = typeof data.conversation_language === "string"
+      ? data.conversation_language
+      : "";
+    if (savedLanguage && savedLanguage.toLowerCase() !== language.toLowerCase()) {
+      setLanguageStatus(
+        `SOFI returned success but reports conversation_language "${savedLanguage}" instead of "${language}".`,
+        "err"
+      );
+      return;
+    }
+
+    const topLevelLanguage = typeof result.language === "string" ? result.language : "";
+    const topLevelNote = topLevelLanguage && savedLanguage && topLevelLanguage !== savedLanguage
+      ? ` The separate top-level response language is "${topLevelLanguage}".`
+      : "";
+    if (data.runtime_sync === "pending" && data.apply_mode === "next_turn") {
+      const savedLanguageNote = savedLanguage ? ` SOFI reports conversation_language="${savedLanguage}".` : "";
+      setLanguageStatus(
+        `SOFI accepted the setting. Runtime sync is pending; apply_mode is next_turn.${savedLanguageNote}${topLevelNote} Start a new conversation turn; restart the robot if it still uses the old language.`,
+        "ok"
+      );
+    } else {
+      const savedLanguageNote = savedLanguage ? ` SOFI reports conversation_language="${savedLanguage}".` : "";
+      setLanguageStatus(
+        `SOFI accepted the setting.${savedLanguageNote}${topLevelNote} Restart the robot if needed, then verify the conversation language.`,
+        "ok"
+      );
+    }
+  } catch (err) {
+    let message = `Language setting failed: ${err.message}`;
+    if (err instanceof TypeError) {
+      message = location.origin === "null"
+        ? "SOFI's CORS preflight rejected this file:// page (origin null). The browser blocked the POST. Use the official app or an origin SOFI explicitly allows."
+        : "No HTTP response was available. Network, TLS, or browser CORS restrictions may have blocked the request; check the browser console. Success is not confirmed.";
+    }
+    setLanguageStatus(message, "err");
+  } finally {
+    if (!languageKeepToken.checked) languageToken.value = "";
+    languageConsent.checked = false;
+    updateLanguageControls();
+  }
+}
+
+for (const input of [languageDeviceId, languageCode, languageToken]) {
+  input.addEventListener("input", updateLanguageControls);
+}
+languageKeepToken.addEventListener("change", () => {
+  if (!languageKeepToken.checked) languageToken.value = "";
+  updateLanguageControls();
+});
+languageConsent.addEventListener("change", updateLanguageControls);
+languageForm.addEventListener("submit", submitConversationLanguage);
+window.addEventListener("pagehide", () => { languageToken.value = ""; });
+</script>
+</body>
+</html>
